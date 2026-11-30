@@ -306,18 +306,44 @@ if let flag = CommandLine.arguments.firstIndex(of: "--icons") {
   let dir = URL(fileURLWithPath: CommandLine.arguments.count > flag + 1 ? CommandLine.arguments[flag + 1] : ".")
   try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
   MainActor.assumeIsolated {
+    // Each glyph on a light and a dark menu bar, as the menu bar would show it.
     func write(_ image: NSImage, _ name: String) {
-      let big = NSImage(size: NSSize(width: 72, height: 72), flipped: false) { rect in
-        image.draw(in: rect); return true
+      for (suffix, appearance, bar) in [
+        ("light", NSAppearance.Name.aqua, NSColor(white: 0.93, alpha: 1)),
+        ("dark", NSAppearance.Name.darkAqua, NSColor(white: 0.12, alpha: 1)),
+      ] {
+        let rep = NSBitmapImageRep(
+          bitmapDataPlanes: nil, pixelsWide: 96, pixelsHigh: 96, bitsPerSample: 8, samplesPerPixel: 4,
+          hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        )!
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSAppearance(named: appearance)!.performAsCurrentDrawingAppearance {
+          bar.setFill()
+          NSRect(x: 0, y: 0, width: 96, height: 96).fill()
+          let rect = NSRect(x: 12, y: 12, width: 72, height: 72)
+          if image.isTemplate {
+            // What the menu bar does with a template: its alpha, in the bar's foreground.
+            let ink = StatusIcon.foreground()
+            NSImage(size: rect.size, flipped: false) { r in
+              image.draw(in: r)
+              ink.set()
+              r.fill(using: .sourceAtop)
+              return true
+            }.draw(in: rect)
+          } else {
+            image.draw(in: rect)
+          }
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        guard let png = rep.representation(using: .png, properties: [:]) else { continue }
+        try? png.write(to: dir.appendingPathComponent("\(name)-\(suffix).png"))
       }
-      guard let tiff = big.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
-            let png = rep.representation(using: .png, properties: [:]) else { return }
-      try? png.write(to: dir.appendingPathComponent(name))
     }
-    write(StatusIcon.image(remaining: 0.55, alert: nil), "icon-tray.png")
-    write(StatusIcon.image(remaining: 0.18, alert: Alert.orange), "icon-warning.png")
-    write(StatusIcon.image(remaining: 0.06, alert: Alert.red, critical: true), "icon-critical.png")
-    write(StatusIcon.image(remaining: 0, alert: Alert.red, critical: true, exhausted: true), "icon-exhausted.png")
+    write(StatusIcon.image(remaining: 0.55, alert: nil), "icon-tray")
+    write(StatusIcon.image(remaining: 0.18, alert: Alert.orange), "icon-warning")
+    write(StatusIcon.image(remaining: 0.06, alert: Alert.red, critical: true), "icon-critical")
+    write(StatusIcon.image(remaining: 0, alert: Alert.red, critical: true, exhausted: true), "icon-exhausted")
   }
   exit(0)
 }
