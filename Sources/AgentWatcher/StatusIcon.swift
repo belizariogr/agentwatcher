@@ -6,8 +6,11 @@ import AppKit
 /// The open gap sits at 6 o'clock. While there is room it
 /// is a template image and follows the menu bar's own color; once a harness
 /// drops to the warning threshold it is drawn orange, reddening toward
-/// critical. At critical the agent is replaced by a bang in the same seat.
-/// When the allowance is gone, the bang becomes an X; the horseshoe stays.
+/// critical. At critical the agent is replaced by a white bang on a solid red
+/// disc in the same seat; when the allowance is gone, the bang becomes an X.
+/// The horseshoe's empty track is drawn in the menu bar's own foreground
+/// color, never in a faded alert color: a 30% red or orange track sinks into
+/// a dark or tinted menu bar, and at critical the track is almost all there is.
 enum StatusIcon {
   static let size = NSSize(width: 18, height: 18)
   /// Lower-left of the horseshoe. Clockwise 270° over the top ends at 4:30.
@@ -21,6 +24,9 @@ enum StatusIcon {
       return true
     }
     image.isTemplate = alert == nil && !critical && !exhausted
+    // Redraw on every use so the neutral track follows the menu bar's
+    // current appearance (light, dark, or tinted by the wallpaper).
+    image.cacheMode = .never
     return image
   }
 
@@ -36,12 +42,16 @@ enum StatusIcon {
     let lineWidth: CGFloat = 2.2
     let center = NSPoint(x: base.midX, y: base.midY + 0.55)
     let radius: CGFloat = 6.9
-    let arcColor = (critical || exhausted) ? nsColor(Alert.red) : color
+    let alerting = critical || exhausted
+    let arcColor = alerting ? nsColor(Alert.red) : color
 
     let track = horseshoe(center: center, radius: radius, fraction: 1)
     track.lineWidth = lineWidth
     track.lineCapStyle = .round
-    arcColor.withAlphaComponent(0.3).setStroke()
+    // In template mode `color` is black and the system tints it; otherwise
+    // the image is drawn as is, so pick the menu bar's foreground ourselves.
+    let trackColor = color == .black && !alerting ? color : foreground()
+    trackColor.withAlphaComponent(0.3).setStroke()
     track.stroke()
 
     let fillFraction: CGFloat = exhausted ? 0 : CGFloat(min(max(remaining ?? 0, 0), 1))
@@ -53,10 +63,13 @@ enum StatusIcon {
       arc.stroke()
     }
 
+    if alerting {
+      badge(center: center, color: arcColor)
+    }
     if exhausted {
-      xMark(center: center, color: arcColor)
+      xMark(center: center, color: .white)
     } else if critical {
-      bang(center: center, color: arcColor)
+      bang(center: center, color: .white)
     } else {
       agent(center: center, scale: 3.7, color: arcColor)
     }
@@ -76,10 +89,23 @@ enum StatusIcon {
     return path
   }
 
+  /// White or black, whichever reads on the menu bar being drawn into.
+  static func foreground() -> NSColor {
+    NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .white : .black
+  }
+
+  /// Solid disc behind the bang or X, so the alert keeps its weight on any
+  /// menu bar even when the arc around it is all but empty.
+  static func badge(center c: NSPoint, color: NSColor) {
+    let r: CGFloat = 4.75
+    color.setFill()
+    NSBezierPath(ovalIn: NSRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)).fill()
+  }
+
   /// X in the agent's seat when the allowance is gone.
   static func xMark(center c: NSPoint, color: NSColor) {
-    let d: CGFloat = 2.65
-    let width: CGFloat = 1.85
+    let d: CGFloat = 1.9
+    let width: CGFloat = 1.6
     color.setStroke()
     for (a, b) in [
       (NSPoint(x: c.x - d, y: c.y + d), NSPoint(x: c.x + d, y: c.y - d)),
@@ -97,10 +123,10 @@ enum StatusIcon {
   /// Exclamation occupying the agent's seat in the middle of the horseshoe.
   static func bang(center c: NSPoint, color: NSColor) {
     color.setFill()
-    let stemW: CGFloat = 1.85
-    let stemH: CGFloat = 4.5
-    let gap: CGFloat = 0.9
-    let dotR: CGFloat = 1.0
+    let stemW: CGFloat = 1.6
+    let stemH: CGFloat = 3.6
+    let gap: CGFloat = 0.75
+    let dotR: CGFloat = 0.85
     let totalH = stemH + gap + dotR * 2
     let top = c.y + totalH / 2
     let stem = NSRect(x: c.x - stemW / 2, y: top - stemH, width: stemW, height: stemH)
